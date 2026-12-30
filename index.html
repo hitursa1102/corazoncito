@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pa mi reina</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#0b0709;overflow:hidden}
+  canvas{display:block;width:100%;height:100%;cursor:pointer;touch-action:manipulation}
+  label[hidden]{display:none}
+  label{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:12px 20px;border-radius:30px;background:#FFB7C5;color:#0b0709;font:700 15px system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+  label:focus-within{outline:3px solid #BDE0FE}
+  input{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Corazón animado hecho de palabras. Toca para reiniciar."></canvas>
+<label id="boton">Elegir canción<input type="file" id="archivo" accept="audio/*"></label>
+<script>
+const ROSA = "#FFB7C5";   // rosa cerezo
+const AZUL = "#BDE0FE";   // azul pastel
+const ESCENAS = [
+  ["unir",    3.75, "Quiero estar",              "contigo"],
+  ["latir",   3.53, "Todo lo que guardo en",     "mi corazón"],
+  ["ocultar", 3.64, "Es más difícil de esconder","de lo que creía"],
+  ["brillar", 3.24, "Y es que solo quiero",      "quererte"],
+  ["tejer",   5.64, "Tú y yo, una y otra vez,",  "tú y yo"],
+  ["florecer",3.52, "Para siempre",              "nosotros"]
+];
+// ============================
+
+const cv = document.getElementById("c"), g = cv.getContext("2d");
+let W, H, R, letras = [], inicio = performance.now();
+const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const corazon = t => [
+  16*Math.sin(t)**3 / 17,
+  -(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t)) / 17
+];
+
+function construir(){
+  const d = devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  cv.width = W*d; cv.height = H*d; g.setTransform(d,0,0,d,0,0);
+  R = Math.min(W*.46, H*.38);
+  const paso = Math.max(6, R*.04);
+  const frase = ESCENAS.map(e => e[2]+" "+e[3]).join(" · ") + " · ";
+  letras = []; let n = 0;
+  for(let r = R; r > paso; r -= paso){
+    let prev = corazon(0), acum = Math.random()*paso;
+    for(let i = 1; i <= 600; i++){
+      const p = corazon(i/600*Math.PI*2);
+      const dx = (p[0]-prev[0])*r, dy = (p[1]-prev[1])*r;
+      acum += Math.hypot(dx,dy);
+      if(acum >= paso*.72){
+        acum = 0;
+        let a = Math.atan2(dy,dx);
+        if(Math.cos(a) < 0) a += Math.PI;   // letras siempre legibles
+        letras.push({
+          x:p[0]*r, y:p[1]*r, a, c:frase[n++ % frase.length],
+          lado:p[0] < 0 ? -1 : 1, s:paso*(.95+Math.random()*.3),
+          o:.4+Math.random()*.6, z:Math.random()*6.28
+        });
+      }
+      prev = p;
+    }
+  }
+}
+
+const suave = x => { x = Math.max(0,Math.min(1,x)); return x*x*(3-2*x); };
+
+function escenaActual(t){
+  const total = ESCENAS.reduce((s,e) => s+e[1], 0);
+  t %= total;
+  for(const e of ESCENAS){ if(t < e[1]) return [e, t]; t -= e[1]; }
+}
+
+function dibujar(ahora){
+  const t = audio.src ? Math.max(0, audio.currentTime - INICIO_CANCION) : (ahora-inicio)/1000;
+  const [[efecto,dur,normal,fuerte], u] = escenaActual(t);
+  const p = u/dur, onda = Math.sin(p*Math.PI);   // 0 → 1 → 0
+  const cx = W/2, cy = H*.47;
+
+  g.globalAlpha = 1; g.shadowBlur = 0;
+  g.fillStyle = "#0b0709"; g.fillRect(0,0,W,H);
+  const halo = g.createRadialGradient(cx,cy,0,cx,cy,R*1.5);
+  halo.addColorStop(0,"rgba(255,183,197,.14)");
+  halo.addColorStop(1,"rgba(255,183,197,0)");
+  g.fillStyle = halo; g.fillRect(0,0,W,H);
+
+  let escala = 1 + (quieto ? 0 : .012*Math.sin(t*3));
+  if(efecto === "latir" && !quieto) escala += .07*Math.pow(Math.max(0,Math.sin(u*5)),6);
+
+  g.textAlign = "center"; g.textBaseline = "middle";
+  for(const l of letras){
+    let x = l.x*escala, y = l.y*escala, alfa = l.o;
+    if(!quieto){
+      if(efecto === "unir") x += l.lado*(1-suave(u/2))*W*.35;
+      if(efecto === "ocultar") alfa *= 1 - .75*onda*(.5+.5*Math.sin(l.z+u*3));
+      if(efecto === "tejer") y += Math.sin(l.x/R*6 + u*4)*R*.08*onda*l.lado;
+      if(efecto === "florecer"){
+        const k = 1 + onda*.3*(.3+Math.abs(Math.sin(l.z)));
+        x *= k; y *= k;
+      }
+    }
+    if(efecto === "brillar") alfa = Math.min(1, alfa + onda*.6);
+    g.save();
+    g.translate(cx+x, cy+y); g.rotate(l.a);
+    g.globalAlpha = alfa;
+    g.fillStyle = l.lado < 0 ? ROSA : AZUL;
+    g.font = `700 ${l.s}px system-ui, sans-serif`;
+    g.fillText(l.c, 0, 0);
+    g.restore();
+  }
+
+  // Frase central
+  const aparece = suave(u/.6) * suave((dur-u)/.4);
+  const tam = Math.min(W*.05, 22);
+  const sombra = g.createRadialGradient(cx,cy,0,cx,cy,R*.8);
+  sombra.addColorStop(0,"rgba(11,7,9,.92)");
+  sombra.addColorStop(1,"rgba(11,7,9,0)");
+  g.globalAlpha = aparece; g.fillStyle = sombra;
+  g.fillRect(cx-R, cy-R*.8, R*2, R*1.6);
+  g.shadowColor = "#000"; g.shadowBlur = 10; g.fillStyle = "#fff";
+  g.font = `${tam}px system-ui, sans-serif`;
+  g.fillText(normal, cx, cy-tam*.8);
+  g.font = `italic 700 ${tam*1.7}px "Playfair Display", Georgia, serif`;
+  g.fillText(fuerte, cx, cy+tam*.9);
+
+  requestAnimationFrame(dibujar);
+}
+
+addEventListener("resize", construir);
+const INICIO_CANCION = 99.65;   // segundo donde empieza el fragmento del reel
+const FIN = INICIO_CANCION + ESCENAS.reduce((s,e) => s+e[1], 0);
+const audio = new Audio("I_Wanna_Be_Yours.mp3#t=" + INICIO_CANCION);
+const boton = document.getElementById("boton"), texto = boton.firstChild;
+function sonar(){
+  audio.play().then(() => boton.hidden = true)
+    .catch(() => {   // el navegador bloqueó el sonido automático
+      boton.hidden = false;
+      if(!audio.error) texto.textContent = "Toca para escuchar";
+    });
+}
+audio.addEventListener("timeupdate", () => {
+  if(audio.currentTime >= FIN) audio.currentTime = INICIO_CANCION;
+});
+audio.addEventListener("ended", () => { audio.currentTime = INICIO_CANCION; sonar(); });
+// Si no encuentra el archivo, se puede elegir a mano
+audio.addEventListener("error", () => { boton.hidden = false; texto.textContent = "Elegir canción"; });
+document.getElementById("archivo").addEventListener("change", e => {
+  const f = e.target.files[0];
+  if(!f) return;
+  audio.src = URL.createObjectURL(f) + "#t=" + INICIO_CANCION;
+  sonar();
+});
+boton.addEventListener("click", e => {
+  if(audio.error) return;            // sin archivo: abre el selector
+  e.preventDefault();
+  inicio = performance.now();
+  audio.currentTime = INICIO_CANCION; sonar();
+});
+// Tocar el corazón: reinicia todo
+cv.addEventListener("click", () => {
+  inicio = performance.now();
+  audio.currentTime = INICIO_CANCION; sonar();
+});
+sonar();   // intenta sonar al abrir
+construir();
+requestAnimationFrame(dibujar);
+</script>
+</body>
+</html>
